@@ -2,6 +2,9 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from urllib.parse import quote_plus
+
+import pytest
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -10,14 +13,19 @@ from fixture_server import OTHER, PRODUCT, SENSITIVE, TITLE, UNCONFIRMED
 from uteka_mcp.storefront import CART_URL, ORIGIN
 
 
-def test_stdio_search_and_cart(tmp_path):
-    async def run():
+@pytest.mark.parametrize("operation", ["search", "cart"])
+def test_stdio_storefront(tmp_path, operation):
+    async def run(errlog):
         params = StdioServerParameters(
             command=sys.executable,
-            args=[str(Path(__file__).with_name("fixture_server.py")), str(tmp_path / "profile")],
+            args=[
+                str(Path(__file__).with_name("fixture_server.py")),
+                str(tmp_path / "profile"),
+                operation,
+            ],
             env={key: os.environ[key] for key in ("PLAYWRIGHT_BROWSERS_PATH",) if key in os.environ},
         )
-        async with stdio_client(params) as (read, write):
+        async with stdio_client(params, errlog=errlog) as (read, write):
             async with ClientSession(read, write) as client:
                 await client.initialize()
                 assert {tool.name for tool in (await client.list_tools()).tools} == {
@@ -31,18 +39,23 @@ def test_stdio_search_and_cart(tmp_path):
                     assert "session=" not in emitted
                     return result
 
-                query = "Парацетамол & 500"
-                found = await call("search_medication", query=query)
-                assert found.structuredContent == {"products": [
-                    {"name": TITLE, "product_url": ORIGIN + PRODUCT},
-                    {"name": "Парацетамол, 200 мг, таблетки, 10 шт.", "product_url": ORIGIN + OTHER},
-                ]}
-                one = await call("search_medication", query=query, limit=1)
-                assert one.structuredContent == {"products": found.structuredContent["products"][:1]}
-                empty = await call("search_medication", query="missing")
-                assert empty.structuredContent == {"products": []}
-                broken = await call("search_medication", query="broken")
-                assert broken.isError
+                if operation == "search":
+                    query = "Парацетамол & 500"
+                    found = await call("search_medication", query=query)
+                    assert found.structuredContent == {"products": [
+                        {"name": TITLE, "product_url": ORIGIN + PRODUCT},
+                        {"name": "Парацетамол, 200 мг, таблетки, 10 шт.", "product_url": ORIGIN + OTHER},
+                    ]}
+                    one = await call("search_medication", query=query, limit=1)
+                    assert one.structuredContent == {"products": found.structuredContent["products"][:1]}
+                    empty = await call("search_medication", query="missing")
+                    assert empty.structuredContent == {"products": []}
+                    broken = await call("search_medication", query="broken")
+                    assert broken.isError
+                    redirected = await call("search_medication", query="redirect")
+                    assert redirected.isError
+                    assert not (tmp_path / "profile").exists()
+                    return
 
                 added = await call("add_to_cart", product_url=ORIGIN + PRODUCT)
                 assert added.structuredContent == {"status": "added", "cart_url": CART_URL}
@@ -57,7 +70,12 @@ def test_stdio_search_and_cart(tmp_path):
                 assert CART_URL in uncertain.content[0].text
                 assert "before retrying" in uncertain.content[0].text
 
-    asyncio.run(run())
+    log_path = tmp_path / "mcp.stderr"
+    with log_path.open("w") as errlog:
+        asyncio.run(run(errlog))
+    stderr = log_path.read_text()
+    assert "HTTP Request:" not in stderr
+    assert quote_plus("Парацетамол & 500") not in stderr
 
 
 def test_stdio_rejects_sensitive_arguments_without_echoing_them():

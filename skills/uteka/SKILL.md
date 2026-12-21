@@ -4,7 +4,8 @@ description: Search the Uteka (Ютека) pharmacy marketplace for named medica
 ---
 
 Use the `uteka` MCP server. Call `search_medication` with the medication name
-and any strength, formulation, or package size the user specified. Use only
+and any strength, formulation, or package size the user specified. Search runs
+without a browser window and uses Uteka’s public catalog. Use only
 catalog search terms. Keep contact details, account identifiers, passwords,
 payment details, and session credentials out of the conversation and tool calls.
 

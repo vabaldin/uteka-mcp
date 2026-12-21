@@ -8,7 +8,8 @@ from mcp.types import ToolAnnotations
 from playwright.async_api import async_playwright
 from pydantic import Field, ValidationError
 
-from .storefront import CART_URL, CartResult, SearchResult, Storefront, StorefrontError
+from .catalog import SearchResult, search_catalog
+from .storefront import CART_URL, CartResult, Storefront, StorefrontError
 
 PROFILE = Path.home() / ".uteka-mcp" / "browser"
 
@@ -30,7 +31,7 @@ class UtekaMCP(FastMCP):
                     "in the dedicated browser window before retrying."
                 )
             elif name == "search_medication":
-                message = "Could not search Uteka. Check the dedicated browser window."
+                message = "Could not search Uteka’s public catalog."
             else:
                 message = "Unknown Uteka tool."
             raise ToolError(message) from None
@@ -52,15 +53,13 @@ def create_server(profile: Path = PROFILE) -> FastMCP:
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     async def search_medication(
         query: Annotated[str, Field(strict=True, min_length=1, max_length=120)],
-        ctx: Context,
         limit: Annotated[int, Field(strict=True, ge=1, le=20)] = 8,
     ) -> SearchResult:
         """Search Uteka's public catalog by medication name and optional package details."""
         query = query.strip()
         if not query:
             raise StorefrontError("Enter a medication name.")
-        storefront = ctx.request_context.lifespan_context
-        return await storefront.search(query, limit)
+        return await search_catalog(query, limit)
 
     @server.tool(
         annotations=ToolAnnotations(

@@ -24,12 +24,12 @@ def test_add_rejects_noncanonical_urls_before_browser(url, tmp_path):
 
 @pytest.mark.parametrize("destination,ok", [
     (f"{ORIGIN}/cart/", True),
-    ("https://other.example/search/?query=x", True),
-    (f"{ORIGIN}/search/?query=x", False),
+    ("https://other.example/product/foo-12/", True),
+    (f"{ORIGIN}/product/foo-12/", False),
 ])
 def test_navigate_rejects_redirects_and_failed_responses(destination, ok):
     page = AsyncMock()
     page.url = destination
     page.goto.return_value.ok = ok
     with pytest.raises(StorefrontError):
-        asyncio.run(navigate(page, f"{ORIGIN}/search/?query=x", expected=f"{ORIGIN}/search/"))
+        asyncio.run(navigate(page, f"{ORIGIN}/product/foo-12/"))

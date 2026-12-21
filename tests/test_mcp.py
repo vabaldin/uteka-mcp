@@ -2,6 +2,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import pytest
 
@@ -14,7 +15,7 @@ from uteka_mcp.storefront import CART_URL, ORIGIN
 
 @pytest.mark.parametrize("operation", ["search", "cart"])
 def test_stdio_storefront(tmp_path, operation):
-    async def run():
+    async def run(errlog):
         params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -24,7 +25,7 @@ def test_stdio_storefront(tmp_path, operation):
             ],
             env={key: os.environ[key] for key in ("PLAYWRIGHT_BROWSERS_PATH",) if key in os.environ},
         )
-        async with stdio_client(params) as (read, write):
+        async with stdio_client(params, errlog=errlog) as (read, write):
             async with ClientSession(read, write) as client:
                 await client.initialize()
                 assert {tool.name for tool in (await client.list_tools()).tools} == {
@@ -69,7 +70,12 @@ def test_stdio_storefront(tmp_path, operation):
                 assert CART_URL in uncertain.content[0].text
                 assert "before retrying" in uncertain.content[0].text
 
-    asyncio.run(run())
+    log_path = tmp_path / "mcp.stderr"
+    with log_path.open("w") as errlog:
+        asyncio.run(run(errlog))
+    stderr = log_path.read_text()
+    assert "HTTP Request:" not in stderr
+    assert quote_plus("Парацетамол & 500") not in stderr
 
 
 def test_stdio_rejects_sensitive_arguments_without_echoing_them():

@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -38,6 +39,9 @@ class UtekaMCP(FastMCP):
 
 
 def create_server(profile: Path = PROFILE) -> FastMCP:
+    # HTTPX logs full request URLs at INFO, including medication search terms.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
     @asynccontextmanager
     async def lifespan(_server):
         async with async_playwright() as playwright:

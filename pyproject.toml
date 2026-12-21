@@ -1,0 +1,16 @@
+[project]
+name = "uteka-mcp"
+version = "0.1.0"
+description = "Local MCP server for searching Uteka and preparing a cart"
+requires-python = ">=3.12"
+dependencies = ["mcp>=1.26,<2", "playwright>=1.56,<2", "pydantic>=2.11,<3"]
+
+[project.scripts]
+uteka-mcp = "uteka_mcp.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

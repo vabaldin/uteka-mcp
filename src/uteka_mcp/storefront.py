@@ -33,12 +33,16 @@ class CartResult(BaseModel):
 
 
 def share_url(value: object, cart_id: str) -> str:
-    if isinstance(value, str):
-        match = re.fullmatch(r"https://uteka\.ru/cart/share/\?p=([A-Za-z0-9._~%+=,:;|/-]{1,2048})", value)
-        if match:
-            payload = unquote(match[1])
-            if cart_id not in payload and re.fullmatch(r"[A-Za-z0-9._~+/=,:;|-]+", payload):
-                return value
+    prefix = f"{ORIGIN}/cart/share/?"
+    if isinstance(value, str) and value.startswith(prefix) and len(value) <= 4096:
+        payloads = value.removeprefix(prefix).split("&")
+        if all(
+            field.startswith("p=")
+            and cart_id not in (payload := unquote(field[2:]))
+            and re.fullmatch(r"[A-Za-z0-9._~+/=,:;|-]+", payload)
+            for field in payloads
+        ):
+            return value
     raise StorefrontError("Could not verify Uteka’s cart handoff link.")
 
 
@@ -147,7 +151,7 @@ class Storefront:
         self.context: BrowserContext | None = None
         self.lock = asyncio.Lock()
         self.cart_id: str | None = None
-        self.confirmed: set[str] = set()
+        self.confirmed: set[int] = set()
         self.uncertain = False
         self.link: str | None = None
 
@@ -181,15 +185,15 @@ class Storefront:
                     "Uteka did not confirm a change to this guest cart. Start a new MCP "
                     "session to prepare another cart."
                 )
-            if product_url in self.confirmed and self.link is not None:
+            requests = CartRequests(product_url, self.cart_id)
+            if requests.product_id in self.confirmed and self.link is not None:
                 return CartResult(cart_url=self.link)
 
-            requests = CartRequests(product_url, self.cart_id)
             async with self.page(requests) as page:
-                if product_url not in self.confirmed:
+                if requests.product_id not in self.confirmed:
                     await self.add_product(page, requests)
                     self.link = None
-                    self.confirmed.add(product_url)
+                    self.confirmed.add(requests.product_id)
                 requests.cart_id = self.cart_id
                 requests.allow_share = True
                 self.link = share_url(await page.evaluate(SHARE_SCRIPT, self.cart_id), self.cart_id)
@@ -219,7 +223,7 @@ class Storefront:
             ):
                 raise StorefrontError("Uteka did not confirm the guest cart session.")
             self.cart_id = cart_id
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             self.uncertain = requests.add_sent
             raise
         finally:

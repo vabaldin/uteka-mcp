@@ -62,7 +62,7 @@ def test_stdio_storefront(tmp_path, operation):
 
                 added = await call("add_to_cart", product_url=ORIGIN + PRODUCT)
                 assert added.structuredContent == {"cart_url": SHARE_URL}
-                repeated = await call("add_to_cart", product_url=ORIGIN + PRODUCT)
+                repeated = await call("add_to_cart", product_url=f"{ORIGIN}/product/alias-123/")
                 assert repeated.structuredContent == added.structuredContent
                 unavailable = await call("add_to_cart", product_url=ORIGIN + OTHER)
                 assert unavailable.isError

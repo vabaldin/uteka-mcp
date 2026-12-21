@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -48,9 +48,29 @@ def test_share_link_rejects_private_or_unexpected_urls(value):
         share_url(value, "guest-cart-id")
 
 
-def test_share_link_accepts_a_multi_item_draft():
-    url = f"{ORIGIN}/cart/share/?p=12%3A1%2C15%3A1"
+@pytest.mark.parametrize("query", ["p=12%3A1%2C15%3A1", "p=12%3A1&p=15%3A1"])
+def test_share_link_accepts_a_multi_item_draft(query):
+    url = f"{ORIGIN}/cart/share/?{query}"
     assert share_url(url, "guest-cart-id") == url
+
+
+def test_canceled_add_marks_sent_request_uncertain():
+    store = Storefront(AsyncMock())
+    requests = CartRequests(f"{ORIGIN}/product/foo-12/", None)
+    page = MagicMock()
+    add = page.locator.return_value.get_by_role.return_value.and_.return_value
+    add.wait_for = AsyncMock()
+    page.expect_response.return_value = AsyncMock()
+
+    async def cancel_after_send():
+        requests.add_sent = True
+        raise asyncio.CancelledError
+
+    add.click = cancel_after_send
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(store.add_product(page, requests))
+    assert store.uncertain
+    assert not requests.allow_add
 
 
 def test_cart_writes_bind_operation_product_and_guest_cart():

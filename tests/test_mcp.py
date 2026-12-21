@@ -9,8 +9,8 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from fixture_server import OTHER, PRODUCT, SENSITIVE, TITLE, UNCONFIRMED
-from uteka_mcp.storefront import CART_URL, ORIGIN
+from fixture_server import CART_ID, OTHER, PRODUCT, SENSITIVE, SHARE_URL, TITLE, UNCONFIRMED
+from uteka_mcp.storefront import ORIGIN
 
 
 @pytest.mark.parametrize("operation", ["search", "cart"])
@@ -20,7 +20,6 @@ def test_stdio_storefront(tmp_path, operation):
             command=sys.executable,
             args=[
                 str(Path(__file__).with_name("fixture_server.py")),
-                str(tmp_path / "profile"),
                 operation,
             ],
             env={key: os.environ[key] for key in ("PLAYWRIGHT_BROWSERS_PATH",) if key in os.environ},
@@ -36,11 +35,12 @@ def test_stdio_storefront(tmp_path, operation):
                     result = await client.call_tool(tool, arguments)
                     emitted = result.model_dump_json()
                     assert SENSITIVE not in emitted
+                    assert CART_ID not in emitted
                     assert "session=" not in emitted
                     return result
 
                 if operation == "search":
-                    query = "Парацетамол & 500"
+                    query = "Парацетамол"
                     found = await call("search_medication", query=query)
                     assert found.structuredContent == {"products": [
                         {"name": TITLE, "product_url": ORIGIN + PRODUCT},
@@ -50,32 +50,34 @@ def test_stdio_storefront(tmp_path, operation):
                     assert one.structuredContent == {"products": found.structuredContent["products"][:1]}
                     empty = await call("search_medication", query="missing")
                     assert empty.structuredContent == {"products": []}
-                    broken = await call("search_medication", query="broken")
-                    assert broken.isError
+                    private = await call("search_medication", query=f"Парацетамол {SENSITIVE}")
+                    assert private.structuredContent == {"products": []}
+                    filtered = await call("search_medication", query="Парацетамол 500 мг")
+                    assert filtered.structuredContent == {"products": found.structuredContent["products"][:1]}
+                    external = await call("search_medication", query="foreign")
+                    assert external.structuredContent == {"products": []}
                     redirected = await call("search_medication", query="redirect")
                     assert redirected.isError
-                    assert not (tmp_path / "profile").exists()
                     return
 
                 added = await call("add_to_cart", product_url=ORIGIN + PRODUCT)
-                assert added.structuredContent == {"status": "added", "cart_url": CART_URL}
+                assert added.structuredContent == {"cart_url": SHARE_URL}
                 repeated = await call("add_to_cart", product_url=ORIGIN + PRODUCT)
-                assert repeated.structuredContent == {
-                    "status": "already_in_cart", "cart_url": CART_URL,
-                }
+                assert repeated.structuredContent == added.structuredContent
                 unavailable = await call("add_to_cart", product_url=ORIGIN + OTHER)
                 assert unavailable.isError
                 uncertain = await call("add_to_cart", product_url=ORIGIN + UNCONFIRMED)
                 assert uncertain.isError
-                assert CART_URL in uncertain.content[0].text
-                assert "before retrying" in uncertain.content[0].text
+                retry = await call("add_to_cart", product_url=ORIGIN + UNCONFIRMED)
+                assert retry.isError
+                assert "new MCP session" in retry.content[0].text
 
     log_path = tmp_path / "mcp.stderr"
     with log_path.open("w") as errlog:
         asyncio.run(run(errlog))
     stderr = log_path.read_text()
     assert "HTTP Request:" not in stderr
-    assert quote_plus("Парацетамол & 500") not in stderr
+    assert quote_plus("Парацетамол") not in stderr
 
 
 def test_stdio_rejects_sensitive_arguments_without_echoing_them():

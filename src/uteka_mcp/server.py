@@ -1,6 +1,5 @@
 import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Annotated
 
 from mcp.server.fastmcp import Context, FastMCP
@@ -9,10 +8,8 @@ from mcp.types import ToolAnnotations
 from playwright.async_api import async_playwright
 from pydantic import Field, ValidationError
 
-from .catalog import SearchResult, search_catalog
-from .storefront import CART_URL, CartResult, Storefront, StorefrontError
-
-PROFILE = Path.home() / ".uteka-mcp" / "browser"
+from .catalog import Catalog, SearchResult
+from .storefront import CartResult, Storefront, StorefrontError
 
 
 class UtekaMCP(FastMCP):
@@ -27,10 +24,7 @@ class UtekaMCP(FastMCP):
             elif isinstance(cause, ValidationError):
                 message = "Invalid Uteka tool arguments."
             elif name == "add_to_cart":
-                message = (
-                    f"Could not verify the Uteka cart. Check {CART_URL} "
-                    "in the dedicated browser window before retrying."
-                )
+                message = "Could not verify the Uteka guest cart."
             elif name == "search_medication":
                 message = "Could not search Uteka’s public catalog."
             else:
@@ -38,19 +32,21 @@ class UtekaMCP(FastMCP):
             raise ToolError(message) from None
 
 
-def create_server(profile: Path = PROFILE) -> FastMCP:
+def create_server(*, catalog: Catalog | None = None) -> FastMCP:
     # HTTPX logs full request URLs at INFO, including medication search terms.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    catalog = catalog if catalog is not None else Catalog()
 
     @asynccontextmanager
     async def lifespan(_server):
         async with async_playwright() as playwright:
-            storefront = Storefront(playwright.chromium, profile)
+            storefront = Storefront(playwright.chromium)
             try:
                 yield storefront
             finally:
-                if storefront.context is not None:
-                    await storefront.context.close()
+                if storefront.browser is not None:
+                    await storefront.browser.close()
 
     server = UtekaMCP("uteka", lifespan=lifespan)
 
@@ -63,7 +59,7 @@ def create_server(profile: Path = PROFILE) -> FastMCP:
         query = query.strip()
         if not query:
             raise StorefrontError("Enter a medication name.")
-        return await search_catalog(query, limit)
+        return await catalog.search(query, limit)
 
     @server.tool(
         annotations=ToolAnnotations(
@@ -73,7 +69,7 @@ def create_server(profile: Path = PROFILE) -> FastMCP:
     async def add_to_cart(
         product_url: Annotated[str, Field(strict=True, max_length=240)], ctx: Context
     ) -> CartResult:
-        """Ensure one selected package is in the Uteka cart and return its review link."""
+        """Prepare one package in the anonymous draft cart and return its Uteka import link."""
         storefront = ctx.request_context.lifespan_context
         return await storefront.add(product_url)
 
